@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  chrome:
+    image: browserless/chrome:latest
+    container_name: openclaw-browser
+    ports:
+      - "3000:3000"
+    environment:
+      - MAX_CONCURRENT_SESSIONS=5
+      - SCREEN_WIDTH=1920
+      - SCREEN_HEIGHT=1080
+      - SCREEN_DEPTH=24
+      - CONNECTION_TIMEOUT=300000
+      - PREBOOT_CHROME=true
+    restart: always
+    shm_size: '2gb'
+
+  openclaw:
+    image: ghcr.io/openclaw/openclaw:latest
+    container_name: openclaw
+    depends_on:
+      - chrome
+    ports:
+      - "18789:28789"
+      - "18791:28791"
+    volumes:
+      - ./openclaw:/home/node/.openclaw
+      - ./workspace:/home/node/workspace
+    environment:
+      - NODE_ENV=production
+      - BROWSER_WS_ENDPOINT=ws://chrome:3000
+      - ENABLE_AUTH=true
+      - ADMIN_PASSWORD=kangtian
+    restart: unless-stopped
+    networks:
+      - openclaw-net
+
+  openclaw-proxy:
+    image: alpine/socat:latest
+    container_name: openclaw-proxy
+    depends_on:
+      - openclaw
+    network_mode: service:openclaw
+    entrypoint:
+      - /bin/sh
+      - -lc
+      - |
+        socat TCP-LISTEN:28789,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:18789 &
+        socat TCP-LISTEN:28791,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:18791 &
+        wait
+    restart: unless-stopped
+
+networks:
+  openclaw-net:
+    driver: bridge
